@@ -64,6 +64,20 @@ else
     Isaac.DebugString("Quality Indicator: failed to load data/qualities.lua - check it exists in the mod folder and returns a table")
 end
 
+local itemConfig = Isaac.GetItemConfig()
+
+local function getItemQuality(subType)
+    local q = QUALITY_BY_ITEM[subType]
+    if q ~= nil then return q end
+    if itemConfig then
+        local ok, cfg = pcall(function() return itemConfig:GetCollectible(subType) end)
+        if ok and cfg and cfg.Quality ~= nil then
+            return cfg.Quality
+        end
+    end
+    return nil
+end
+
 -- Colors for text fallback
 local QUALITY_COLORS = {
     [0] = {0.55, 0.39, 0.16},
@@ -74,24 +88,37 @@ local QUALITY_COLORS = {
 }
 
 -- Load sprites for quality badges
+-- Note: Sprite:Load() returns nil (void) in Isaac's Lua API, so do NOT use `if sprite:Load(...) then`
 local QUALITY_SPRITES = {}
-for quality = 0, 4 do
-    local sprite = Sprite()
-    if sprite:Load("gfx/q" .. quality .. ".anm2", true) then
-        sprite:SetFrame(0, 0)
-        QUALITY_SPRITES[quality] = sprite
-    else
-        Isaac.DebugString("Quality Indicator: could not load gfx/q" .. quality .. ".anm2 - make sure it's at resources/gfx/q" .. quality .. ".anm2 in the mod folder")
+
+local function loadQualitySprites()
+    for quality = 0, 4 do
+        if QUALITY_SPRITES[quality] == nil then
+            local sprite = Sprite()
+            local anm2Path = "gfx/q" .. quality .. ".anm2"
+            local ok = pcall(function()
+                sprite:Load(anm2Path, true)
+                sprite:Play("Idle", true)
+                sprite:SetFrame("Idle", 0)
+            end)
+            if ok and sprite:GetDefaultAnimation() ~= "" then
+                QUALITY_SPRITES[quality] = sprite
+            else
+                Isaac.DebugString("Quality Indicator: could not load " .. anm2Path .. " - make sure it's at resources/" .. anm2Path)
+            end
+        end
     end
 end
+
+loadQualitySprites()
 
 local function hasCurseOfTheBlind()
     local game = Game()
     if not game then return false end
     local level = game:GetLevel()
     if not level then return false end
-    -- Repentance+ uses bit 64 for Curse of the Blind
-    return level:GetCurses() & 64 ~= 0
+    local blindBit = (LevelCurse and LevelCurse.CURSE_OF_BLIND) or 64
+    return (level:GetCurses() & blindBit) ~= 0
 end
 
 local function hasSeenItem(subType)
@@ -112,44 +139,25 @@ local function shouldShowQuality(subType)
     return true
 end
 
-local DEBUG_LOGGED = {}
-local function debugLogPedestal(subType)
-    if DEBUG_LOGGED[subType] then return end
-    DEBUG_LOGGED[subType] = true
-    local quality = QUALITY_BY_ITEM[subType]
-    local spriteOk = quality ~= nil and QUALITY_SPRITES[quality] ~= nil
-    Isaac.DebugString(string.format(
-        "Quality Indicator DEBUG: subType=%d quality=%s spriteLoaded=%s blind=%s everCollected=%s willShow=%s",
-        subType,
-        tostring(quality),
-        tostring(spriteOk),
-        tostring(hasCurseOfTheBlind()),
-        tostring(hasSeenItem(subType)),
-        tostring(quality ~= nil and shouldShowQuality(subType))
-    ))
-end
-
 -- Render quality badge on pedestals
 QualityMod:AddCallback(ModCallbacks.MC_POST_RENDER, function()
     local game = Game()
     if not game then return end
 
-    for _, entity in ipairs(Isaac.FindByType(5, 100, -1, false, false)) do
+    for _, entity in ipairs(Isaac.FindByType(EntityType.ENTITY_PICKUP, PickupVariant.PICKUP_COLLECTIBLE, -1, false, false)) do
         if entity and entity.SubType > 0 then
-            debugLogPedestal(entity.SubType)
-            local quality = QUALITY_BY_ITEM[entity.SubType]
+            local quality = getItemQuality(entity.SubType)
             if quality ~= nil and shouldShowQuality(entity.SubType) then
                 local worldPos = entity.Position + Vector(OFFSET_X, OFFSET_Y)
                 local screenPos = Isaac.WorldToScreen(worldPos)
-                local x = screenPos.X
-                local y = screenPos.Y
 
                 local sprite = QUALITY_SPRITES[quality]
                 if sprite then
-                    -- Use sprite if available
                     sprite:Render(screenPos, Vector(0, 0), Vector(0, 0))
                 else
                     -- Fallback: text rendering
+                    local x = screenPos.X
+                    local y = screenPos.Y
                     local color = QUALITY_COLORS[quality]
                     if color then
                         Isaac.RenderText("■", x - 1, y - 1, 0, 0, 0, 0.75)
@@ -167,6 +175,7 @@ end)
 local MCM_REGISTERED = false
 QualityMod:AddCallback(ModCallbacks.MC_POST_GAME_STARTED, function()
     loadConfig()
+    loadQualitySprites()
 
     if ModConfigMenu == nil then return end
     if MCM_REGISTERED then return end
