@@ -12,4 +12,10 @@ return {
     -- true = show quality for all items (default)
     -- false = only show quality for items you've collected before
     ["ShowUnseenItems"] = true,
+
+    -- Badge display style:
+    -- 1 = Big Number (default)
+    -- 2 = Small Number (original sprites)
+    -- 3 = No Art (numbers only)
+    ["BadgeStyle"] = 1,
 }

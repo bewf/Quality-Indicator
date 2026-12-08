@@ -1,4 +1,4 @@
-﻿local QUALITY_BY_ITEM = {
+local QUALITY_BY_ITEM = {
     [1] = 3,
     [2] = 3,
     [3] = 3,
